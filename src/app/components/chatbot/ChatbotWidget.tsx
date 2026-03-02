@@ -24,6 +24,10 @@ import type {
 import { translations, windowsFlow, doorsFlow, technicalAdviceContent } from '../../data/conversations';
 import { windowsAdviceData, doorsAdviceData } from '../../data/technicalAdviceData';
 
+// ✅ Environment-based API URL (DEV + PRODUCTION SAFE)
+const API_BASE =
+  import.meta.env.VITE_API_URL || "http://localhost:3001";
+
 export function ChatbotWidget() {
   const [state, setState] = useState<ChatbotState>({
     isOpen: false,
@@ -344,93 +348,68 @@ export function ChatbotWidget() {
 
   // Send inquiry to email backend
   const sendInquiry = async (filesParam?: UploadedFile[]) => {
-    if (isSending) return; // prevent double submission
-    setSendError(null);
-    setIsSending(true);
-    addMessage(translations[language].sendingInquiry, 'bot');
+  if (isSending) return;
 
-    try {
-      const form = new FormData();
+  setSendError(null);
+  setIsSending(true);
 
-      // Append all form fields
-      Object.entries(state.formData || {}).forEach(([key, value]) => {
-        if (value !== undefined && value !== null) {
-          form.append(key, String(value));
-        }
-      });
+  addMessage(translations[language].sendingInquiry, 'bot');
 
-      // Preferred language (UI language source)
-      form.append('custom_preferred_language', language);
+  try {
+    const form = new FormData();
 
-      // Append files (selectedFiles[].file is a File)
-      const filesToAppend = filesParam ?? selectedFiles ?? [];
-      for (const f of filesToAppend) {
-        try {
-          form.append('files', f.file as any);
-        } catch (e) {
-          console.warn('Failed to append file', e);
-        }
+    Object.entries(state.formData || {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) {
+        form.append(key, String(value));
       }
+    });
 
-      // 7) Console logging before fetch: URL, form keys and file info
-      // Also log uploaded files state for end-to-end tracing
-      console.log('FILES BEFORE SEND:', filesParam ?? selectedFiles ?? state.uploadedFiles);
-      const API_BASE = import.meta.env.VITE_API_URL;
+    form.append("custom_preferred_language", language);
 
-      const url = `${API_BASE}/api/send-inquiry`;
-      try {
-        const entries: Array<[string, any]> = [];
-        for (const pair of (form as any).entries()) {
-          entries.push(pair);
-        }
-        const filesInfo = entries
-          .filter(([k]) => k === 'files')
-          .map(([, v]) => ({ name: v.name || (v.filename || 'unknown'), size: v.size || null }));
+    const filesToAppend = filesParam ?? selectedFiles ?? [];
 
-        console.log('Submitting inquiry to', url);
-        console.log('Form entries:', entries.filter(([k]) => k !== 'files').map(([k, v]) => [k, String(v)]));
-        console.log('Files:', filesInfo);
-      } catch (e) {
-        console.warn('Failed to introspect FormData for logging', e);
+    for (const f of filesToAppend) {
+      if (f?.file) {
+        form.append("files", f.file);
       }
-
-      // Use absolute backend URL to avoid dev-proxy issues
-      const resp = await fetch(url, {
-        method: 'POST',
-        // IMPORTANT: do NOT set 'Content-Type' header when sending FormData.
-        body: form,
-      });
-
-      // Read response text for logging / diagnostics
-      const respText = await resp.text().catch(() => null);
-
-      if (!resp.ok) {
-        console.error('Backend responded with error:', resp.status, respText);
-        // Attempt to parse JSON error
-        let errMsg = `Server responded with ${resp.status}`;
-        try {
-          const json = respText ? JSON.parse(respText) : null;
-          if (json?.error) errMsg = json.error;
-          else if (json?.message) errMsg = json.message;
-        } catch (e) {
-          // ignore JSON parse errors
-        }
-        throw new Error(errMsg);
-      }
-
-      setIsSubmitted(true);
-      setTimeout(() => {
-        addMessage(translations[language].thankYou, 'bot', translations[language].thankYouSubtext);
-      }, 300);
-    } catch (error: any) {
-      console.error('Error sending inquiry:', error);
-      // If the error is a Response-like object, try to log more
-      setSendError(error?.message || 'Something went wrong. Please try again.');
-      addMessage('Something went wrong. Please try again.', 'bot');
-    } finally {
-      setIsSending(false);
     }
-  };
+
+    const url = `${API_BASE}/api/send-inquiry`;
+
+    if (import.meta.env.DEV) {
+      console.log("Submitting inquiry to:", url);
+      console.log("Files:", filesToAppend);
+    }
+
+    const response = await fetch(url, {
+      method: "POST",
+      body: form,
+    });
+
+    const text = await response.text();
+
+    if (!response.ok) {
+      throw new Error(text || "Server Error");
+    }
+
+    setIsSubmitted(true);
+
+    setTimeout(() => {
+      addMessage(
+        translations[language].thankYou,
+        "bot",
+        translations[language].thankYouSubtext
+      );
+    }, 300);
+
+  } catch (error: any) {
+    console.error("Inquiry Error:", error);
+    setSendError(error.message);
+    addMessage("Something went wrong. Please try again.", "bot");
+  } finally {
+    setIsSending(false);
+  }
+};
 
   const renderCurrentStep = () => {
     if (isSubmitted) {
