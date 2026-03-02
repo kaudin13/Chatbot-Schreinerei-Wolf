@@ -375,7 +375,9 @@ export function ChatbotWidget() {
       // 7) Console logging before fetch: URL, form keys and file info
       // Also log uploaded files state for end-to-end tracing
       console.log('FILES BEFORE SEND:', filesParam ?? selectedFiles ?? state.uploadedFiles);
-      const url = 'http://localhost:3001/api/send-inquiry';
+      const API_BASE = import.meta.env.VITE_API_URL;
+
+      const url = `${API_BASE}/api/send-inquiry`;
       try {
         const entries: Array<[string, any]> = [];
         for (const pair of (form as any).entries()) {
